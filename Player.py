@@ -7,6 +7,8 @@ from SpaceJamClasses import Object, Missile
 from panda3d.core import SamplerState
 
 from direct.gui.OnscreenImage import OnscreenImage
+from panda3d.core import TransparencyAttrib
+from panda3d.core import AntialiasAttrib
 
 class Spaceship(SphereCollideObject):
 
@@ -35,6 +37,8 @@ class Spaceship(SphereCollideObject):
         self.missileBay = 1 # Only one missile in the missile bay to be launched.
 
         self.taskManager.add(self.CheckIntervals, 'checkMissiles', 34)
+
+        self.EnableHUD()
 
     def setKeyBindings(self):
         """ All of our keybindings for our ship's movement """
@@ -131,7 +135,11 @@ class Spaceship(SphereCollideObject):
             return Task.cont
 
     def EnableHUD(self):
-        self.Hud = OnscreenImage(image = "/Assets/Hud/")
+        """ Draws the HUD onto the screen """
+        self.Hud = OnscreenImage(image = "Assets/Hud/CrosshairLowResThick.png", pos = Vec3(0, 0, 0), scale = 0.125)
+        self.Hud.setTransparency(TransparencyAttrib.MAlpha)
+        self.Hud = self.Hud.getTexture()
+        self.Hud.setMagfilter(SamplerState.FT_nearest)
 
     def Thrust(self, keyDown):
         """ Adds tasks that moves the ship forward """
