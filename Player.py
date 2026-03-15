@@ -1,0 +1,245 @@
+from CollideObjectBase import SphereCollideObject
+from panda3d.core import Loader, NodePath, Vec3
+from direct.task.Task import TaskManager
+from typing import Callable
+from direct.task import Task
+from SpaceJamClasses import Object, Missile
+from panda3d.core import SamplerState
+
+from direct.gui.OnscreenImage import OnscreenImage
+
+class Spaceship(SphereCollideObject):
+
+    # Initialises Spaceship/Hero Class
+    def __init__(self, loader: Loader, taskMgr: TaskManager, accept: Callable[[str, Callable], None], 
+                 modelPath: str, parentNode: NodePath, nodeName: str, texPath: str, posVec: Vec3, 
+                 scaleVec: float):
+
+        super().__init__(loader, modelPath, parentNode, nodeName, Vec3(0,0,0), 1)
+
+        self.taskManager = taskMgr
+        self.accept = accept
+        self.loader = loader
+        # Turns modelNode into a list so I can pass by reference
+        self.a = [self.modelNode]
+        
+        Object.selflessInit(loader, nodeName, texPath, posVec, scaleVec, self.a)
+
+        self.shipThrustSpeed = 5
+
+        # Runs function to set player input keys
+        self.setKeyBindings()
+
+        self.reloadTime = .25
+        self.missileDistance = 4000
+        self.missileBay = 1
+
+        self.taskManager.add(self.CheckIntervals, 'checkMissiles', 34)
+
+    def setKeyBindings(self):
+        """ All of our keybindings for our ship's movement """
+
+        # Forward movement
+        self.accept('space', self.Thrust, [1])
+        self.accept('space-up', self.Thrust, [0])
+
+        self.accept('r', self.thrustRate, [1])
+        self.accept('r-up', self.thrustRate, [0])
+
+        # Left-Right turning
+        self.accept('a', self.leftTurn, [1])
+        self.accept('a-up', self.leftTurn, [0])
+        self.accept('d', self.rightTurn, [1])
+        self.accept('d-up', self.rightTurn, [0])
+
+        # Left-Right rotation
+        self.accept('q', self.leftRot, [1])
+        self.accept('q-up', self.leftRot, [0])
+        self.accept('e', self.rightRot, [1])
+        self.accept('e-up', self.rightRot, [0])
+
+        # Up-Down turning
+        self.accept('w', self.upTurn, [1])
+        self.accept('w-up', self.upTurn, [0])
+        self.accept('s', self.downTurn, [1])
+        self.accept('s-up', self.downTurn, [0])
+
+        self.accept('f', self.Fire)
+
+    def Fire(self):
+        if self.missileBay:
+            travRate = self.missileDistance
+            aim = self.a[0].getParent().getRelativeVector(self.modelNode, Vec3.down())
+            aim.normalize()
+            fireSolution = aim * travRate
+            inFront = aim * 150
+            travVec = fireSolution + self.modelNode.getPos()
+            self.missileBay -= 1
+            tag = "Missile" + str(Missile.missileCount)
+            posVec = self.modelNode.getPos() + inFront
+            currentMissile = Missile(self.loader, "Assets/Phaser/phaser.egg", 
+                                     self.a[0].getParent(), 
+                                     tag, posVec, 4.0)
+            Missile.Intervals[tag] = currentMissile.modelNode.posInterval(2.0, travVec, 
+                                                        startPos = posVec, fluid = 1)
+            Missile.Intervals[tag].start()
+        else:
+            if not self.taskManager.hasTaskNamed('reload'):
+                print("Initializing reload...")
+                self.taskManager.doMethodLater(0, self.Reload, 'reload')
+                return Task.cont
+
+    def CheckIntervals(self, task):
+        for I in Missile.Intervals:
+            if not Missile.Intervals[I].isPlaying():
+                Missile.cNodes[I].detachNode()
+                Missile.fireModels[I].detachNode()
+                del Missile.Intervals[I]
+                del Missile.fireModels[I]
+                del Missile.cNodes[I]
+                del Missile.collisionSolids[I]
+                print(I + ' has reached the end of its fire solution.')
+                break
+        return Task.cont
+
+    def Reload(self, task):
+        if task.time > self.reloadTime:
+            print("Added to missile bay.")
+            self.missileBay += 1
+        if(self.missileBay > 1):
+            self.missileBay = 1
+            print("Reload complete.")
+            return Task.done
+        elif task.time <= self.reloadTime:
+            print("Reload proceeding...")
+            return Task.cont
+
+    def EnableHUD(self):
+        self.Hud = OnscreenImage(image = "/Assets/Hud/")
+
+    def Thrust(self, keyDown):
+        """ Adds tasks that moves the ship forward """
+        if keyDown:
+            self.taskManager.add(self.ApplyThrust, "forward-thrust")
+        else:
+            self.taskManager.remove("forward-thrust")
+
+    def ApplyThrust(self, task):
+        """ Moves the ship forward """
+
+        trajectory = self.returnDown()
+
+        self.modelNode.setFluidPos((self.modelNode.getPos() + trajectory * self.shipThrustSpeed))
+
+        return Task.cont
+
+    def thrustRate(self, keyDown):
+        """ Adds tasks that change the ship speed """
+        if keyDown:
+            self.shipThrustSpeed = 20
+        else:
+            self.shipThrustSpeed = 5
+    
+    def leftTurn(self, keyDown):
+        """ Adds tasks that turn the ship left """
+        if keyDown:
+            self.taskManager.add(self.applyLeftTurn, 'left-turn')
+        else:
+            self.taskManager.remove('left-turn')
+
+    def applyLeftTurn(self, keyDown):
+        """ Turns the ship left """
+        rate = .5
+        self.modelNode.setR(self.modelNode, rate)
+        return Task.cont
+
+    def rightTurn(self, keyDown):
+        """ Adds tasks that turn the ship right """
+        if keyDown:
+            self.taskManager.add(self.applyRightTurn, 'right-turn')
+        else:
+            self.taskManager.remove('right-turn')
+
+    def applyRightTurn(self, keyDown):
+        """ Turns the ship right """
+        rate = -.5
+        self.modelNode.setR(self.modelNode, rate)
+        return Task.cont
+
+    # Functions for getting the ship's relative vectors
+    def returnForward(self):
+        ut = self.modelNode.getParent().getRelativeVector(self.modelNode, Vec3.forward())
+        ut.normalize()
+        return ut
+    def returnBackward(self):
+        dt = self.modelNode.getParent().getRelativeVector(self.modelNode, Vec3.backward())
+        dt.normalize()
+        return dt
+    def returnUp(self):
+        ut = self.modelNode.getParent().getRelativeVector(self.modelNode, Vec3.up())
+        ut.normalize()
+        return ut
+    def returnDown(self):
+        dt = self.modelNode.getParent().getRelativeVector(self.modelNode, Vec3.down())
+        dt.normalize()
+        return dt
+    def returnLeft(self):
+        lt = self.modelNode.getParent().getRelativeVector(self.modelNode, Vec3.left())
+        lt.normalize()
+        return lt
+    def returnRight(self):
+        rt = self.modelNode.getParent().getRelativeVector(self.modelNode, Vec3.right())
+        rt.normalize()
+        return rt
+
+    def upTurn(self, keyDown):
+        """ Adds tasks that turn the ship up """
+        if keyDown:
+            self.taskManager.add(self.applyUpTurn, 'up-turn')
+        else:
+            self.taskManager.remove('up-turn')
+
+    def applyUpTurn(self, keyDown):
+        """ Turns the ship upward """
+        rate = .5
+        self.modelNode.setP(self.modelNode, rate)
+        return Task.cont
+
+    def downTurn(self, keyDown):
+        """ Adds tasks that turn the ship down """
+        if keyDown:
+            self.taskManager.add(self.applyDownTurn, 'down-turn')
+        else:
+            self.taskManager.remove('down-turn')
+
+    def applyDownTurn(self, keyDown):
+        """ Turns the ship downward """
+        rate = -.5
+        self.modelNode.setP(self.modelNode, rate)
+        return Task.cont 
+    
+    def leftRot(self, keyDown):
+        """ Adds tasks that rotate the ship left """
+        if keyDown:
+            self.taskManager.add(self.applyLeftRot, 'left-Rot')
+        else:
+            self.taskManager.remove('left-Rot')
+
+    def applyLeftRot(self, keyDown):
+        """ Rotates the ship left """
+        rate = .5
+        self.modelNode.setH(self.modelNode, rate)
+        return Task.cont
+
+    def rightRot(self, keyDown):
+        """ Adds tasks that rotate the ship right """
+        if keyDown:
+            self.taskManager.add(self.applyRightRot, 'right-Rot')
+        else:
+            self.taskManager.remove('right-Rot')
+
+    def applyRightRot(self, keyDown):
+        """ Rotates the ship right """
+        rate = -.5
+        self.modelNode.setH(self.modelNode, rate)
+        return Task.cont
