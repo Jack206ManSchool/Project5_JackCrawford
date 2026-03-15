@@ -31,8 +31,8 @@ class Spaceship(SphereCollideObject):
         self.setKeyBindings()
 
         self.reloadTime = .25
-        self.missileDistance = 4000
-        self.missileBay = 1
+        self.missileDistance = 4000 # Until the missile explodes.
+        self.missileBay = 1 # Only one missile in the missile bay to be launched.
 
         self.taskManager.add(self.CheckIntervals, 'checkMissiles', 34)
 
@@ -69,29 +69,41 @@ class Spaceship(SphereCollideObject):
     def Fire(self):
         if self.missileBay:
             travRate = self.missileDistance
+            # The direction the spaceship is facing.
             aim = self.a[0].getParent().getRelativeVector(self.modelNode, Vec3.down())
+            # Normalizing the vector makes it consistantly consistant
             aim.normalize()
             fireSolution = aim * travRate
             inFront = aim * 150
             travVec = fireSolution + self.modelNode.getPos()
             self.missileBay -= 1
             tag = "Missile" + str(Missile.missileCount)
+            # Spawn the missile in front of the nose of the ship
             posVec = self.modelNode.getPos() + inFront
             currentMissile = Missile(self.loader, "Assets/Phaser/phaser.egg", 
                                      self.a[0].getParent(), 
                                      tag, posVec, 4.0)
+            # Take Note:
+            # "fluid = 1" will make the collision be checked between the last interval
+            # and this interval to make sure there's nothing in-between both checks
+            # that wasn't hit
             Missile.Intervals[tag] = currentMissile.modelNode.posInterval(2.0, travVec, 
                                                         startPos = posVec, fluid = 1)
             Missile.Intervals[tag].start()
         else:
+            # if we aren't reloading, start reloading
             if not self.taskManager.hasTaskNamed('reload'):
                 print("Initializing reload...")
+                # Call the reload method on no delay
                 self.taskManager.doMethodLater(0, self.Reload, 'reload')
                 return Task.cont
 
     def CheckIntervals(self, task):
         for I in Missile.Intervals:
+            # IsPlaying returns true or false to see if the missile has gotten to the
+            # end of it's path.
             if not Missile.Intervals[I].isPlaying():
+                # If its path is done, we get rid of everything to do with that missile.
                 Missile.cNodes[I].detachNode()
                 Missile.fireModels[I].detachNode()
                 del Missile.Intervals[I]
@@ -99,6 +111,10 @@ class Spaceship(SphereCollideObject):
                 del Missile.cNodes[I]
                 del Missile.collisionSolids[I]
                 print(I + ' has reached the end of its fire solution.')
+                # Take Note:
+                # We break because when things are deleted from a dictionary, we have to refactor
+                # the dictionary so we can use it. This is because when we delete things, 
+                # there's a gap at that point.
                 break
         return Task.cont
 

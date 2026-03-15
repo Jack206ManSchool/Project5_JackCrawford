@@ -84,6 +84,7 @@ class Missile(SphereCollideObject):
         Missile.fireModels[nodeName] = self.modelNode
         Missile.cNodes[nodeName] = self.collisionNode
 
+        # Retrieve the solids for our collisionNode.
         Missile.collisionSolids[nodeName] = self.collisionNode.node().getSolid(0)
         self.cNodes[nodeName].show()
 
